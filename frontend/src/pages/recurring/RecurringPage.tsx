@@ -5,6 +5,7 @@ import { EmptyState, PageHeader, Skeleton } from '../../components/layout';
 import { api } from '../../lib/api';
 import { money, toInput } from '../../lib/format';
 import { toastError } from '../../lib/toast';
+import { BudgetsCard } from './BudgetsCard';
 import { RecurringForm } from './RecurringForm';
 
 const myPart = (r: Recurring) => round2((r.amount * r.share) / 100);
@@ -85,6 +86,7 @@ export function RecurringPage() {
           ))}
         </ul>
       )}
+      <BudgetsCard />
       {editing && (
         <RecurringForm initial={editing === 'new' ? null : editing} onSave={save} onClose={() => setEditing(null)} />
       )}
