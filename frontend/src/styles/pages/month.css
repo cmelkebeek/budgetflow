@@ -118,3 +118,34 @@
   transition: width 0.3s;
 }
 
+
+/* Budget : barre de remplissage de l'enveloppe, rouge quand elle est dépassée. */
+.budget-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+  margin-top: 0.35rem;
+}
+
+.budget-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--series-4);
+  transition: width 0.3s;
+}
+
+.budget-meter.over span {
+  background: var(--critical);
+}
+
+.budget-left {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.budget-left.over {
+  color: var(--critical);
+}

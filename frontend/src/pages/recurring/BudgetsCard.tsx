@@ -35,7 +35,7 @@ export function BudgetsCard() {
     <section className="card section">
       <header className="section-head">
         <h2>
-          <IconChip tone="orange" size="small">
+          <IconChip tone="accent" size="small">
             <PiggyBank size={14} />
           </IconChip>
           Budgets
@@ -58,7 +58,7 @@ export function BudgetsCard() {
         <ul className="rows">
           {items.map((b) => (
             <li className="row" key={b.id}>
-              <span className="icon-chip tone-orange">
+              <span className="icon-chip tone-accent">
                 <PiggyBank size={16} />
               </span>
               <div className="row-main">
