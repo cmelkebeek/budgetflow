@@ -54,6 +54,23 @@ export interface Line {
   fuel: Fuel | null;
   recurringId: number | null;
   wishId: number | null;
+  monthBudgetId: number | null; // enveloppe de budget à laquelle la dépense est rattachée
+}
+
+// Budget modèle : recopié en enveloppe dans chaque nouveau mois.
+export interface Budget {
+  id: number;
+  name: string;
+  amount: number; // enveloppe mensuelle
+}
+
+// Enveloppe d'un mois. Le montant est figé comme celui d'une ligne.
+export interface MonthBudget {
+  id: number;
+  name: string;
+  amount: number;
+  budgetId: number | null;
+  spent: number; // somme des dépenses rattachées
 }
 
 // Entrée d'argent ponctuelle (virement reçu, remboursement…), qui s'ajoute au revenu du mois.
@@ -67,6 +84,7 @@ export interface Month {
   month: string; // AAAA-MM
   income: number; // revenu habituel (salaire…)
   incomes: Income[];
+  budgets: MonthBudget[];
   lines: Line[];
 }
 
@@ -99,3 +117,17 @@ export const totalIncome = (m: Month) => m.income + m.incomes.reduce((t, i) => t
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const fuelCost = (f: Fuel) => round2((f.km * f.consumption) / 100 * f.pricePerLiter + f.extra);
+
+const unbudgeted = (m: Month) => m.lines.filter((l) => l.monthBudgetId === null);
+
+// Une enveloppe compte en entier tant qu'elle n'est pas dépassée, puis pour le réel. Ses dépenses ne sont pas recomptées.
+export const monthSpent = (m: Month) =>
+  round2(unbudgeted(m).reduce((t, l) => t + l.amount, 0) + m.budgets.reduce((t, b) => t + Math.max(b.amount, b.spent), 0));
+
+// À payer : les lignes non payées, plus la part d'enveloppe pas encore dépensée.
+export const monthUnpaid = (m: Month) =>
+  round2(
+    unbudgeted(m).reduce((t, l) => (l.paid ? t : t + l.amount), 0) + m.budgets.reduce((t, b) => t + Math.max(0, b.amount - b.spent), 0),
+  );
+
+export const budgetLeft = (b: MonthBudget) => round2(b.amount - b.spent);
