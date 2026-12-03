@@ -16,7 +16,7 @@ const line = (id: number, amount: number, extra: Partial<Line> = {}): Line => ({
   ...extra,
 });
 
-const essence = (spent: number): MonthBudget => ({ id: 1, name: 'Essence', amount: 200, budgetId: 1, spent });
+const essence = (spent: number): MonthBudget => ({ id: 1, name: 'Essence', amount: 200, recurringId: 1, spent });
 
 const month = (budget: MonthBudget, extraLines: Line[] = []): Month => ({
   month: '2026-12',

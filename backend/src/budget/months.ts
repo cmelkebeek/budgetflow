@@ -14,12 +14,10 @@ import {
   type MonthSummary,
   monthSpent,
   monthUnpaid,
-  type Budget,
   type Recurring,
   round2,
   totalIncome,
 } from '../../../shared/types.ts';
-import { budgetsFor } from './budgets.ts';
 import { parseFuel, recurringFor } from './recurring.ts';
 
 interface LineRow {
@@ -41,7 +39,7 @@ interface MonthBudgetRow {
   month_id: number;
   name: string;
   amount: number;
-  budget_id: number | null;
+  recurring_id: number | null;
   spent: number;
 }
 
@@ -62,11 +60,11 @@ const toMonthBudget = (r: MonthBudgetRow): MonthBudget => ({
   id: r.id,
   name: r.name,
   amount: r.amount,
-  budgetId: r.budget_id,
+  recurringId: r.recurring_id,
   spent: round2(r.spent),
 });
 
-const MONTH_BUDGETS = `SELECT b.id, b.month_id, b.name, b.amount, b.budget_id,
+const MONTH_BUDGETS = `SELECT b.id, b.month_id, b.name, b.amount, b.recurring_id,
        COALESCE((SELECT SUM(l.amount) FROM lines l WHERE l.month_budget_id = b.id), 0) AS spent
   FROM month_budgets b`;
 
@@ -105,8 +103,9 @@ function insertRecurringLine(monthId: number, r: Recurring) {
   );
 }
 
-function insertMonthBudget(monthId: number, b: Budget) {
-  run('INSERT INTO month_budgets (month_id, name, amount, budget_id) VALUES (?, ?, ?, ?)', monthId, b.name, b.amount, b.id);
+// Une charge marquée « budget » devient une enveloppe (ma part du montant) au lieu d'une ligne à payer.
+function insertMonthBudget(monthId: number, r: Recurring) {
+  run('INSERT INTO month_budgets (month_id, name, amount, recurring_id) VALUES (?, ?, ?, ?)', monthId, r.name, round2((r.amount * r.share) / 100), r.id);
 }
 
 function ownMonthBudget(id: number, userId: number): MonthBudgetRow {
@@ -153,8 +152,10 @@ monthRoutes.post('/:month', async (c) => {
   if (monthId(userId, month) !== undefined) throw fail(409, 'Ce mois existe déjà');
   const id = transaction(() => {
     const id = Number(run('INSERT INTO months (user_id, month, income) VALUES (?, ?, ?)', userId, month, income).lastInsertRowid);
-    for (const r of recurringFor(userId)) insertRecurringLine(id, r);
-    for (const b of budgetsFor(userId)) insertMonthBudget(id, b);
+    for (const r of recurringFor(userId)) {
+      if (r.budget) insertMonthBudget(id, r);
+      else insertRecurringLine(id, r);
+    }
     return id;
   });
   return c.json(loadMonth(id));
@@ -174,12 +175,13 @@ monthRoutes.patch('/:month', async (c) => {
 });
 
 // Met à jour les lignes non payées d'après les charges récurrentes actuelles, et ajoute celles qui manquent.
-// Les enveloppes de budget suivent les budgets modèles : nom et montant mis à jour, manquantes ajoutées.
+// Les enveloppes de budget suivent les charges marquées « budget » : nom et montant mis à jour, manquantes ajoutées.
 monthRoutes.post('/:month/sync', (c) => {
   const userId = c.var.user.id;
   const id = requireMonth(userId, monthParam(c.req.param('month')));
   transaction(() => {
     for (const r of recurringFor(userId)) {
+      if (r.budget) continue; // les budgets sont gérés plus bas, en enveloppes
       const line = get<LineRow>('SELECT * FROM lines WHERE month_id = ? AND recurring_id = ?', id, r.id);
       if (!line) {
         insertRecurringLine(id, r);
@@ -198,11 +200,11 @@ monthRoutes.post('/:month/sync', (c) => {
         );
       }
     }
-    for (const b of budgetsFor(userId)) {
-      if (get('SELECT 1 FROM month_budgets WHERE month_id = ? AND budget_id = ?', id, b.id)) {
-        run('UPDATE month_budgets SET name = ?, amount = ? WHERE month_id = ? AND budget_id = ?', b.name, b.amount, id, b.id);
+    for (const r of recurringFor(userId).filter((r) => r.budget)) {
+      if (get('SELECT 1 FROM month_budgets WHERE month_id = ? AND recurring_id = ?', id, r.id)) {
+        run('UPDATE month_budgets SET name = ?, amount = ? WHERE month_id = ? AND recurring_id = ?', r.name, round2((r.amount * r.share) / 100), id, r.id);
       } else {
-        insertMonthBudget(id, b);
+        insertMonthBudget(id, r);
       }
     }
   });

@@ -40,6 +40,7 @@ export interface Recurring {
   amount: number; // montant total
   share: number; // ma part en %, ex. 50 pour un loyer divisé par deux
   fuel: Fuel | null;
+  budget: boolean; // enveloppe dépensée au fil du mois (essence, courses…) plutôt que payée en une fois
 }
 
 export type LineKind = 'recurring' | 'purchase' | 'extra';
@@ -57,19 +58,12 @@ export interface Line {
   monthBudgetId: number | null; // enveloppe de budget à laquelle la dépense est rattachée
 }
 
-// Budget modèle : recopié en enveloppe dans chaque nouveau mois.
-export interface Budget {
-  id: number;
-  name: string;
-  amount: number; // enveloppe mensuelle
-}
-
 // Enveloppe d'un mois. Le montant est figé comme celui d'une ligne.
 export interface MonthBudget {
   id: number;
   name: string;
   amount: number;
-  budgetId: number | null;
+  recurringId: number | null; // charge récurrente d'où vient l'enveloppe
   spent: number; // somme des dépenses rattachées
 }
 
