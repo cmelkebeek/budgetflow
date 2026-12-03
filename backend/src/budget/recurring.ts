@@ -8,10 +8,10 @@ import { type Fuel, fuelCost, type Recurring } from '../../../shared/types.ts';
 export const parseFuel = (json: string | null): Fuel | null => (json ? (JSON.parse(json) as Fuel) : null);
 
 export function recurringFor(userId: number): Recurring[] {
-  return all<{ id: number; name: string; amount: number; share: number; fuel: string | null }>(
+  return all<{ id: number; name: string; amount: number; share: number; fuel: string | null; is_budget: number }>(
     'SELECT * FROM recurring WHERE user_id = ? ORDER BY name COLLATE NOCASE',
     userId,
-  ).map((r) => ({ id: r.id, name: r.name, amount: r.amount, share: r.share, fuel: parseFuel(r.fuel) }));
+  ).map((r) => ({ id: r.id, name: r.name, amount: r.amount, share: r.share, fuel: parseFuel(r.fuel), budget: r.is_budget === 1 }));
 }
 
 function readRecurring(body: Record<string, unknown>) {
@@ -23,6 +23,7 @@ function readRecurring(body: Record<string, unknown>) {
     amount: f ? fuelCost(f) : amount(body.amount, 'montant'),
     share,
     fuel: f ? JSON.stringify(f) : null,
+    budget: body.budget === true ? 1 : 0,
   };
 }
 
@@ -37,14 +38,14 @@ recurringRoutes.get('/', (c) => c.json(recurringFor(c.var.user.id)));
 
 recurringRoutes.post('/', async (c) => {
   const r = readRecurring(await readBody(c));
-  run('INSERT INTO recurring (user_id, name, amount, share, fuel) VALUES (?, ?, ?, ?, ?)', c.var.user.id, r.name, r.amount, r.share, r.fuel);
+  run('INSERT INTO recurring (user_id, name, amount, share, fuel, is_budget) VALUES (?, ?, ?, ?, ?, ?)', c.var.user.id, r.name, r.amount, r.share, r.fuel, r.budget);
   return c.json(recurringFor(c.var.user.id));
 });
 
 recurringRoutes.put('/:id', async (c) => {
   const id = ownRecurring(idParam(c.req.param('id')), c.var.user.id);
   const r = readRecurring(await readBody(c));
-  run('UPDATE recurring SET name = ?, amount = ?, share = ?, fuel = ? WHERE id = ?', r.name, r.amount, r.share, r.fuel, id);
+  run('UPDATE recurring SET name = ?, amount = ?, share = ?, fuel = ?, is_budget = ? WHERE id = ?', r.name, r.amount, r.share, r.fuel, r.budget, id);
   return c.json(recurringFor(c.var.user.id));
 });
 

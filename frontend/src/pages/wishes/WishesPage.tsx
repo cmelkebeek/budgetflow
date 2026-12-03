@@ -1,6 +1,6 @@
 import { CalendarCheck, CalendarPlus, ExternalLink, Gift, Link2, Pencil, Plus, Trash2, TriangleAlert, Wallet } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { type MonthResponse, type Priority, totalIncome, type Wish } from '../../../../shared/types';
+import { type MonthResponse, monthSpent, type Priority, totalIncome, type Wish } from '../../../../shared/types';
 import { api } from '../../lib/api';
 import { AmountInput, CheckButton, TextInput } from '../../components/inputs';
 import { EmptyState, IconChip, PageHeader, Skeleton } from '../../components/layout';
@@ -15,7 +15,7 @@ function useRemaining(month: string) {
   const [remaining, setRemaining] = useState<number | null>(null);
   const reload = () =>
     api<MonthResponse>(`/months/${month}`).then(
-      ({ month: m }) => setRemaining(m && totalIncome(m) - m.lines.reduce((t, l) => t + l.amount, 0)),
+      ({ month: m }) => setRemaining(m && totalIncome(m) - monthSpent(m)),
       () => setRemaining(null),
     );
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { Fuel as FuelIcon } from 'lucide-react';
+import { Fuel as FuelIcon, PiggyBank } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { type Fuel, fuelCost, type Recurring, round2 } from '../../../../shared/types';
 import { Spinner } from '../../components/feedback';
@@ -19,6 +19,7 @@ export function RecurringForm({ initial, onSave, onClose }: {
   const [amount, setAmount] = useState(initial && !initial.fuel ? toInput(initial.amount) : '');
   const [useFuel, setUseFuel] = useState(initial?.fuel != null);
   const [share, setShare] = useState(toInput(initial?.share ?? 100));
+  const [budget, setBudget] = useState(initial?.budget ?? false);
   const [fuel, setFuel] = useState<Record<keyof Fuel, string>>(() => {
     const f = initial?.fuel ?? DEFAULT_FUEL;
     return { km: toInput(f.km), consumption: toInput(f.consumption), pricePerLiter: toInput(f.pricePerLiter), extra: toInput(f.extra) };
@@ -37,7 +38,7 @@ export function RecurringForm({ initial, onSave, onClose }: {
     onSave(
       api(initial ? `/recurring/${initial.id}` : '/recurring', {
         method: initial ? 'PUT' : 'POST',
-        body: { name, amount: total, share: sharePercent, fuel: useFuel ? parsedFuel : null },
+        body: { name, amount: total, share: sharePercent, fuel: useFuel ? parsedFuel : null, budget },
       }),
     ).finally(() => setBusy(false));
   };
@@ -101,8 +102,20 @@ export function RecurringForm({ initial, onSave, onClose }: {
           </div>
         </div>
 
+        <label className="switch-row">
+          <span>
+            <strong>
+              <PiggyBank size={15} /> C'est un budget
+            </strong>
+            <span className="muted">Dépensé au fil du mois (essence, courses…) : tu y rattaches tes dépenses et tu vois ce qu'il te reste.</span>
+          </span>
+          <button type="button" role="switch" aria-checked={budget} aria-label="C'est un budget" className={budget ? 'switch on' : 'switch'} onClick={() => setBudget(!budget)}>
+            <span />
+          </button>
+        </label>
+
         <div className="preview">
-          <span>Ma part chaque mois</span>
+          <span>{budget ? 'Enveloppe chaque mois' : 'Ma part chaque mois'}</span>
           <strong>{valid ? money(round2((total! * sharePercent!) / 100)) : '—'}</strong>
         </div>
 

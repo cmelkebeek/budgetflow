@@ -9,6 +9,7 @@ import {
   Clock,
   Gift,
   type LucideIcon,
+  PiggyBank,
   Plus,
   Receipt,
   RefreshCw,
@@ -17,7 +18,19 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { type Income, type Line, type LineKind, type Month, type MonthResponse, totalIncome, type Wish } from '../../../../shared/types';
+import {
+  budgetLeft,
+  type Income,
+  type Line,
+  type LineKind,
+  type Month,
+  type MonthBudget,
+  type MonthResponse,
+  monthSpent,
+  monthUnpaid,
+  totalIncome,
+  type Wish,
+} from '../../../../shared/types';
 import { api } from '../../lib/api';
 import { BudgetBar } from '../../components/charts';
 import { Spinner } from '../../components/feedback';
@@ -37,6 +50,9 @@ const SECTIONS: { kind: LineKind; title: string; color: string; tone: Tone; icon
 ];
 
 const section = (kind: LineKind) => SECTIONS.find((s) => s.kind === kind)!;
+
+// Les budgets ont leur propre section et leur propre couleur dans la barre.
+const BUDGET_COLOR = '--series-4';
 
 const sum = (items: { amount: number }[]) => items.reduce((total, l) => total + l.amount, 0);
 
@@ -170,11 +186,13 @@ function MonthDetails({ data, apply, onDeleted }: { data: Month; apply: Apply; o
   const [syncing, setSyncing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const income = totalIncome(data);
-  const spent = sum(data.lines);
+  const spent = monthSpent(data);
   const remaining = income - spent;
-  const unpaidLines = data.lines.filter((l) => !l.paid);
-  const paidCount = data.lines.length - unpaidLines.length;
+  // Les dépenses rattachées à un budget sont comptées dans leur enveloppe, pas ligne par ligne.
+  const plainLines = data.lines.filter((l) => l.monthBudgetId === null);
+  const paidCount = plainLines.filter((l) => l.paid).length;
   const byKind = (kind: LineKind) => data.lines.filter((l) => l.kind === kind);
+  const plainByKind = (kind: LineKind) => plainLines.filter((l) => l.kind === kind);
 
   return (
     <div className="stack-lg">
@@ -199,7 +217,10 @@ function MonthDetails({ data, apply, onDeleted }: { data: Month; apply: Apply; o
         </div>
         <BudgetBar
           income={income}
-          segments={SECTIONS.map((s) => ({ key: s.kind, label: s.title, value: sum(byKind(s.kind)), color: s.color }))}
+          segments={[
+            ...SECTIONS.map((s) => ({ key: s.kind, label: s.title, value: sum(plainByKind(s.kind)), color: s.color })),
+            { key: 'budgets', label: 'Budgets', value: sum(data.budgets.map((b) => ({ amount: Math.max(b.amount, b.spent) }))), color: BUDGET_COLOR },
+          ]}
         />
         <div className="stats">
           <div className="stat">
@@ -232,12 +253,12 @@ function MonthDetails({ data, apply, onDeleted }: { data: Month; apply: Apply; o
             </IconChip>
             <div className="stat-body">
               <span className="stat-label">Encore à payer</span>
-              <span className="stat-value">{money(sum(unpaidLines))}</span>
-              <span className="progress" aria-label={`${paidCount} lignes payées sur ${data.lines.length}`}>
-                <span style={{ width: `${data.lines.length ? (paidCount / data.lines.length) * 100 : 0}%` }} />
+              <span className="stat-value">{money(monthUnpaid(data))}</span>
+              <span className="progress" aria-label={`${paidCount} lignes payées sur ${plainLines.length}`}>
+                <span style={{ width: `${plainLines.length ? (paidCount / plainLines.length) * 100 : 0}%` }} />
               </span>
               <span className="stat-hint">
-                {paidCount}/{data.lines.length} payées
+                {paidCount}/{plainLines.length} payées
               </span>
             </div>
           </div>
@@ -265,14 +286,12 @@ function MonthDetails({ data, apply, onDeleted }: { data: Month; apply: Apply; o
         }
         empty="Aucune charge. Ajoute-les dans l'onglet Charges."
       />
+      {data.budgets.length > 0 && <BudgetsSection budgets={data.budgets} apply={apply} />}
       <Section kind="purchase" lines={byKind('purchase')} apply={apply} empty="Aucun souhait prévu ce mois-ci.">
         <AddWish data={data} apply={apply} />
       </Section>
-      <Section kind="extra" lines={byKind('extra')} apply={apply} empty="Rien d'autre pour l'instant.">
-        <AddRow
-          placeholder="Ajouter une dépense…"
-          onAdd={(name, amount) => apply(api(`/months/${data.month}/lines`, { method: 'POST', body: { name, amount } }))}
-        />
+      <Section kind="extra" lines={byKind('extra')} budgets={data.budgets} apply={apply} empty="Rien d'autre pour l'instant.">
+        <AddExpense data={data} apply={apply} />
       </Section>
       <button className="text-danger" onClick={() => setConfirmDelete(true)}>
         <Trash2 size={15} /> Supprimer ce mois
@@ -315,9 +334,10 @@ function SectionCard({ title, tone, icon, count, total, action, empty, rows, chi
   );
 }
 
-function Section({ kind, lines, apply, action, empty, children }: {
+function Section({ kind, lines, budgets, apply, action, empty, children }: {
   kind: LineKind;
   lines: Line[];
+  budgets?: MonthBudget[];
   apply: Apply;
   action?: ReactNode;
   empty: string;
@@ -334,7 +354,7 @@ function Section({ kind, lines, apply, action, empty, children }: {
       action={action}
       empty={empty}
       rows={lines.map((line) => (
-        <LineRow key={line.id} line={line} apply={apply} />
+        <LineRow key={line.id} line={line} budgets={budgets} apply={apply} />
       ))}
     >
       {children}
@@ -383,7 +403,7 @@ function IncomeRow({ income, apply }: { income: Income; apply: Apply }) {
   );
 }
 
-function LineRow({ line, apply }: { line: Line; apply: Apply }) {
+function LineRow({ line, budgets = [], apply }: { line: Line; budgets?: MonthBudget[]; apply: Apply }) {
   const patch = (body: object) => apply(api(`/lines/${line.id}`, { method: 'PATCH', body }));
 
   return (
@@ -393,6 +413,21 @@ function LineRow({ line, apply }: { line: Line; apply: Apply }) {
         <TextInput label="Nom" value={line.name} onCommit={(name) => patch({ name })} />
         <div className="row-meta">
           {line.share < 100 && <span className="badge tone-blue">ma part {line.share} %</span>}
+          {line.kind === 'extra' && budgets.length > 0 && (
+            <select
+              className={`badge badge-select${line.monthBudgetId === null ? '' : ' tone-accent'}`}
+              value={line.monthBudgetId ?? ''}
+              onChange={(e) => patch({ monthBudgetId: e.target.value === '' ? null : Number(e.target.value) })}
+              aria-label="Budget"
+            >
+              <option value="">Aucun budget</option>
+              {budgets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
           {line.fuel && (
             <label className="badge km">
               <AmountInput plain className="km-input" label="Kilomètres" value={line.fuel.km} onCommit={(km) => patch({ km })} /> km
@@ -413,7 +448,7 @@ function LineRow({ line, apply }: { line: Line; apply: Apply }) {
 }
 
 // Ligne d'ajout « nom + montant » en bas d'une section.
-function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (name: string, amount: number) => Promise<boolean> }) {
+function AddRow({ placeholder, onAdd, before }: { placeholder: string; onAdd: (name: string, amount: number) => Promise<boolean>; before?: ReactNode }) {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
 
@@ -432,10 +467,84 @@ function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (name: str
       <Plus size={16} className="muted" />
       <input placeholder={placeholder} value={name} onChange={(e) => setName(e.target.value)} />
       <input className="amount" placeholder="0,00" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      {before}
       <button type="submit" className="primary small" disabled={!name.trim() || parseAmount(amount) === null}>
         Ajouter
       </button>
     </form>
+  );
+}
+
+// Dépense ponctuelle, éventuellement rattachée à un budget du mois (le choix est gardé pour enchaîner les saisies).
+function AddExpense({ data, apply }: { data: Month; apply: Apply }) {
+  const [budgetId, setBudgetId] = useState('');
+  // Si l'enveloppe choisie disparaît, on revient à « Aucun budget ».
+  const selected = data.budgets.some((b) => String(b.id) === budgetId) ? budgetId : '';
+
+  return (
+    <AddRow
+      placeholder="Ajouter une dépense…"
+      before={
+        data.budgets.length > 0 && (
+          <select value={selected} onChange={(e) => setBudgetId(e.target.value)} aria-label="Budget">
+            <option value="">Aucun budget</option>
+            {data.budgets.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        )
+      }
+      onAdd={(name, amount) =>
+        apply(api(`/months/${data.month}/lines`, { method: 'POST', body: { name, amount, monthBudgetId: selected === '' ? undefined : Number(selected) } }))
+      }
+    />
+  );
+}
+
+// Enveloppes du mois : ce qui est dépensé, ce qu'il reste, et le montant de l'enveloppe (modifiable pour ce mois).
+function BudgetsSection({ budgets, apply }: { budgets: MonthBudget[]; apply: Apply }) {
+  return (
+    <SectionCard
+      title="Budgets"
+      tone="accent"
+      icon={<PiggyBank size={14} />}
+      count={budgets.length}
+      total={money(sum(budgets))}
+      empty=""
+      rows={budgets.map((b) => (
+        <BudgetRow key={b.id} budget={b} apply={apply} />
+      ))}
+    />
+  );
+}
+
+function BudgetRow({ budget, apply }: { budget: MonthBudget; apply: Apply }) {
+  const patch = (body: object) => apply(api(`/month-budgets/${budget.id}`, { method: 'PATCH', body }));
+  const left = budgetLeft(budget);
+  const over = left < 0;
+  const ratio = budget.amount > 0 ? Math.min(budget.spent / budget.amount, 1) : budget.spent > 0 ? 1 : 0;
+
+  return (
+    <li className="row">
+      <span className="row-mark tone-accent" aria-hidden="true">
+        <PiggyBank size={18} />
+      </span>
+      <div className="row-main">
+        <TextInput label="Nom" value={budget.name} onCommit={(name) => patch({ name })} />
+        <span className={over ? 'budget-meter over' : 'budget-meter'} role="img" aria-label={`${money(budget.spent)} dépensés sur ${money(budget.amount)}`}>
+          <span style={{ width: `${ratio * 100}%` }} />
+        </span>
+        <span className={over ? 'budget-left over' : 'budget-left'}>
+          {money(budget.spent)} dépensés · {over ? `dépassé de ${money(-left)}` : `il te reste ${money(left)}`}
+        </span>
+      </div>
+      <AmountInput label="Enveloppe" value={budget.amount} onCommit={(amount) => patch({ amount })} />
+      <button className="icon-btn danger" onClick={() => apply(api(`/month-budgets/${budget.id}`, { method: 'DELETE' }))} aria-label="Supprimer">
+        <Trash2 size={16} />
+      </button>
+    </li>
   );
 }
 

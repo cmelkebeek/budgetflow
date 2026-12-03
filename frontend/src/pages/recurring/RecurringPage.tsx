@@ -1,4 +1,4 @@
-import { Fuel as FuelIcon, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
+import { Fuel as FuelIcon, Pencil, PiggyBank, Plus, Repeat, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type Recurring, round2 } from '../../../../shared/types';
 import { EmptyState, PageHeader, Skeleton } from '../../components/layout';
@@ -58,10 +58,13 @@ export function RecurringPage() {
         <ul className="card rows">
           {items.map((r) => (
             <li className="row" key={r.id}>
-              <span className="icon-chip tone-blue">{r.fuel ? <FuelIcon size={16} /> : <Repeat size={16} />}</span>
+              <span className={r.budget ? 'icon-chip tone-accent' : 'icon-chip tone-blue'}>
+                {r.budget ? <PiggyBank size={16} /> : r.fuel ? <FuelIcon size={16} /> : <Repeat size={16} />}
+              </span>
               <div className="row-main">
                 <span className="row-title">{r.name}</span>
                 <span className="row-meta">
+                  {r.budget && <span className="badge tone-accent">budget</span>}
                   {r.fuel && (
                     <span>
                       {r.fuel.km} km · {toInput(r.fuel.consumption)} L/100 · {toInput(r.fuel.pricePerLiter)} €/L
