@@ -28,6 +28,14 @@ const TABLES = `
     fuel TEXT
   );
 
+  -- Budgets modèles (essence, courses…) : recopiés en enveloppes dans chaque nouveau mois.
+  CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    amount REAL NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS months (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -71,6 +79,16 @@ const TABLES = `
     expires_at INTEGER NOT NULL
   );
 
+  -- Enveloppe de budget d'un mois : montant figé, comme une ligne.
+  CREATE TABLE IF NOT EXISTS month_budgets (
+    id INTEGER PRIMARY KEY,
+    month_id INTEGER NOT NULL REFERENCES months(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    amount REAL NOT NULL,
+    budget_id INTEGER REFERENCES budgets(id) ON DELETE SET NULL,
+    UNIQUE (month_id, budget_id)
+  );
+
   -- Lignes d'un mois : montant = ma part, figé à la création pour garder l'historique.
   CREATE TABLE IF NOT EXISTS lines (
     id INTEGER PRIMARY KEY,
@@ -103,6 +121,7 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ['sessions', 'verified_at', 'INTEGER NOT NULL DEFAULT 0'],
   ['wishes', 'priority', 'INTEGER NOT NULL DEFAULT 2'], // 1 haute, 2 normale, 3 basse
   ['wishes', 'url', 'TEXT'],
+  ['lines', 'month_budget_id', 'INTEGER REFERENCES month_budgets(id) ON DELETE SET NULL'], // enveloppe de budget
 ];
 
 export function applySchema(db: DatabaseSync) {
