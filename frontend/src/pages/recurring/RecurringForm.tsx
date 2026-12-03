@@ -1,6 +1,6 @@
-import { Fuel as FuelIcon } from 'lucide-react';
+import { Fuel as FuelIcon, PiggyBank } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { type Fuel, fuelCost, type Recurring, round2 } from '../../../../shared/types';
+import { type Budget, type Fuel, fuelCost, type Recurring, round2 } from '../../../../shared/types';
 import { Spinner } from '../../components/feedback';
 import { Modal } from '../../components/Modal';
 import { api } from '../../lib/api';
@@ -9,14 +9,19 @@ import { money, parseAmount, toInput } from '../../lib/format';
 const DEFAULT_FUEL: Fuel = { km: 1000, consumption: 5, pricePerLiter: 1.9, extra: 0 };
 
 // Création / modification d'une charge : montant fixe ou calcul essence, et « ma part » en %.
-export function RecurringForm({ initial, onSave, onClose }: {
+// Une charge peut être un budget (essence, courses…) : une enveloppe mensuelle qu'on dépense au fil du mois.
+export function RecurringForm({ initial, initialBudget, onSave, onSaveBudget, onClose }: {
   initial: Recurring | null;
+  initialBudget: Budget | null;
   onSave: (request: Promise<Recurring[]>) => Promise<void>;
+  onSaveBudget: (request: Promise<Budget[]>) => Promise<void>;
   onClose: () => void;
 }) {
+  const editing = initial !== null || initialBudget !== null;
+  const [isBudget, setIsBudget] = useState(initialBudget !== null);
   const [busy, setBusy] = useState(false);
-  const [name, setName] = useState(initial?.name ?? '');
-  const [amount, setAmount] = useState(initial && !initial.fuel ? toInput(initial.amount) : '');
+  const [name, setName] = useState(initial?.name ?? initialBudget?.name ?? '');
+  const [amount, setAmount] = useState(initial && !initial.fuel ? toInput(initial.amount) : initialBudget ? toInput(initialBudget.amount) : '');
   const [useFuel, setUseFuel] = useState(initial?.fuel != null);
   const [share, setShare] = useState(toInput(initial?.share ?? 100));
   const [fuel, setFuel] = useState<Record<keyof Fuel, string>>(() => {
@@ -26,14 +31,22 @@ export function RecurringForm({ initial, onSave, onClose }: {
 
   const parsedFuel = Object.fromEntries(Object.entries(fuel).map(([k, v]) => [k, parseAmount(v)])) as Record<keyof Fuel, number | null>;
   const fuelValid = Object.values(parsedFuel).every((v) => v !== null);
-  const total = useFuel ? (fuelValid ? fuelCost(parsedFuel as Fuel) : null) : parseAmount(amount);
+  const total = useFuel && !isBudget ? (fuelValid ? fuelCost(parsedFuel as Fuel) : null) : parseAmount(amount);
   const sharePercent = parseAmount(share);
-  const valid = name.trim() !== '' && total !== null && sharePercent !== null && sharePercent > 0 && sharePercent <= 100;
+  const valid = isBudget
+    ? name.trim() !== '' && total !== null && total >= 0
+    : name.trim() !== '' && total !== null && sharePercent !== null && sharePercent > 0 && sharePercent <= 100;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
     setBusy(true);
+    if (isBudget) {
+      onSaveBudget(
+        api(initialBudget ? `/budgets/${initialBudget.id}` : '/budgets', { method: initialBudget ? 'PUT' : 'POST', body: { name, amount: total } }),
+      ).finally(() => setBusy(false));
+      return;
+    }
     onSave(
       api(initial ? `/recurring/${initial.id}` : '/recurring', {
         method: initial ? 'PUT' : 'POST',
@@ -53,13 +66,26 @@ export function RecurringForm({ initial, onSave, onClose }: {
   );
 
   return (
-    <Modal title={initial ? 'Modifier la charge' : 'Nouvelle charge'} onClose={onClose}>
+    <Modal title={editing ? (isBudget ? 'Modifier le budget' : 'Modifier la charge') : 'Nouvelle charge'} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <label className="field">
           Nom
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Loyer, Netflix…" autoFocus />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={isBudget ? 'Essence, courses…' : 'Loyer, Netflix…'} autoFocus />
         </label>
 
+        {!editing && (
+          <div className="segmented" role="radiogroup" aria-label="Type de charge">
+            <button type="button" role="radio" aria-checked={!isBudget} className={!isBudget ? 'active' : ''} onClick={() => setIsBudget(false)}>
+              Payée en une fois
+            </button>
+            <button type="button" role="radio" aria-checked={isBudget} className={isBudget ? 'active' : ''} onClick={() => setIsBudget(true)}>
+              <PiggyBank size={14} /> Budget
+            </button>
+          </div>
+        )}
+        {isBudget && <p className="subtitle">Une enveloppe par mois, dépensée au fil de l'eau : tu y rattaches tes dépenses et tu vois ce qu'il te reste.</p>}
+
+        {!isBudget && (
         <div className="segmented" role="radiogroup" aria-label="Type de montant">
           <button type="button" role="radio" aria-checked={!useFuel} className={!useFuel ? 'active' : ''} onClick={() => setUseFuel(false)}>
             Montant fixe
@@ -68,8 +94,9 @@ export function RecurringForm({ initial, onSave, onClose }: {
             <FuelIcon size={14} /> Essence (km)
           </button>
         </div>
+        )}
 
-        {useFuel ? (
+        {useFuel && !isBudget ? (
           <div className="grid-2">
             {fuelField('km', 'Kilomètres par mois', 'km')}
             {fuelField('consumption', 'Consommation', 'L/100')}
@@ -78,7 +105,7 @@ export function RecurringForm({ initial, onSave, onClose }: {
           </div>
         ) : (
           <label className="field">
-            Montant total
+            {isBudget ? 'Enveloppe par mois' : 'Montant total'}
             <span className="input-suffix">
               <input className="amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <span>€</span>
@@ -86,6 +113,7 @@ export function RecurringForm({ initial, onSave, onClose }: {
           </label>
         )}
 
+        {!isBudget && (
         <div className="field">
           Ma part
           <div className="share-row">
@@ -100,10 +128,11 @@ export function RecurringForm({ initial, onSave, onClose }: {
             ))}
           </div>
         </div>
+        )}
 
         <div className="preview">
-          <span>Ma part chaque mois</span>
-          <strong>{valid ? money(round2((total! * sharePercent!) / 100)) : '—'}</strong>
+          <span>{isBudget ? 'Enveloppe chaque mois' : 'Ma part chaque mois'}</span>
+          <strong>{valid ? money(isBudget ? total! : round2((total! * sharePercent!) / 100)) : '—'}</strong>
         </div>
 
         <footer className="form-actions">
